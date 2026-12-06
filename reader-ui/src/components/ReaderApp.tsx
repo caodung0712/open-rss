@@ -150,7 +150,13 @@ type ViewScope =
   | { type: "starred" }
   | { type: "category"; id: number; title: string; starredOnly?: boolean }
   | { type: "feed"; id: number; title: string; starredOnly?: boolean }
-  | { type: "tag"; tag: string };
+  | { type: "tag"; tag: string }
+  | { type: "keyword"; keyword: string };
+
+interface SavedKeywordItem {
+  keyword: string;
+  created_at: string;
+}
 
 function formatBadge(n: number): string {
   if (n > 999) return "1000+";
@@ -203,10 +209,12 @@ export default function ReaderApp({
   const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [feeds, setFeeds] = useState<FeedItem[]>([]);
   const [tagsList, setTagsList] = useState<TagSidebarItem[]>([]);
+  const [savedKeywords, setSavedKeywords] = useState<SavedKeywordItem[]>([]);
   const [totalUnread, setTotalUnread] = useState(0);
   const [starredTotal, setStarredTotal] = useState(0);
   const [expandedFolders, setExpandedFolders] = useState<Record<number, boolean>>({});
   const [tagsExpanded, setTagsExpanded] = useState(true);
+  const [keywordsExpanded, setKeywordsExpanded] = useState(true);
 
   // Tagging UI state
   const [cardTagPopover, setCardTagPopover] = useState<{
@@ -364,18 +372,20 @@ export default function ReaderApp({
         categories: CategoryItem[];
         feeds: FeedItem[];
         tags?: TagSidebarItem[];
+        saved_keywords?: SavedKeywordItem[];
         total_unread: number;
         starred_total: number;
       };
       setCategories(data.categories || []);
       setFeeds(data.feeds || []);
       setTagsList(data.tags || []);
+      setSavedKeywords(data.saved_keywords || []);
       setTotalUnread(data.total_unread || 0);
       setStarredTotal(data.starred_total || 0);
       setExpandedFolders((prev) => {
         if (Object.keys(prev).length > 0) return prev;
         const init: Record<number, boolean> = {};
-        for (const c of data.categories || []) init[c.id] = true;
+        for (const c of data.categories || []) init[c.id] = false;
         return init;
       });
     } catch {
@@ -426,7 +436,9 @@ export default function ReaderApp({
       if (scope.type === "feed") p.set("feed_id", String(scope.id));
       if (scope.type === "tag") p.set("tag", scope.tag);
       if (isStarredView) p.set("starred", "true");
-      if (appliedSearch.trim()) p.set("search", appliedSearch.trim());
+      const effectiveSearch =
+        appliedSearch.trim() || (scope.type === "keyword" ? scope.keyword.trim() : "");
+      if (effectiveSearch) p.set("search", effectiveSearch);
       if (afterDate) {
         const ts = Math.floor(new Date(`${afterDate}T00:00:00`).getTime() / 1000);
         if (Number.isFinite(ts)) p.set("after", String(ts));
@@ -1095,6 +1107,7 @@ export default function ReaderApp({
     if (scope.type === "hot") return t("hotNews");
     if (scope.type === "starred") return t("saved");
     if (scope.type === "tag") return `# ${scope.tag}`;
+    if (scope.type === "keyword") return scope.keyword;
     if ((scope.type === "feed" || scope.type === "category") && scope.starredOnly) {
       return `${t("saved")} · ${scope.title}`;
     }
@@ -1102,6 +1115,10 @@ export default function ReaderApp({
   }, [scope, t]);
 
   const selectScope = (next: ViewScope) => {
+    if (scope.type === "keyword" && next.type !== "keyword") {
+      setSearchQuery("");
+      setAppliedSearch("");
+    }
     setScope(next);
     setActiveEntry(null);
     setSelectedIds(new Set());
@@ -1110,6 +1127,67 @@ export default function ReaderApp({
     setFeedMenu(null);
     setCardTagPopover(null);
   };
+
+  const selectSavedKeyword = (keyword: string) => {
+    setScope({ type: "keyword", keyword });
+    setSearchQuery(keyword);
+    setAppliedSearch(keyword);
+    setShowFilters(true);
+    setActiveEntry(null);
+    setSelectedIds(new Set());
+    setSelectAllByFilter(false);
+    setMobileMenuOpen(false);
+    setFeedMenu(null);
+    setCardTagPopover(null);
+  };
+
+  const handleSaveKeyword = useCallback(
+    async (rawKeyword: string) => {
+      const clean = rawKeyword.trim().replace(/\s+/g, " ");
+      if (!clean) return;
+      try {
+        const res = await fetch("/api/saved-keywords", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ keyword: clean }),
+        });
+        if (!res.ok) throw new Error();
+        showToast(t("toastSavedKeyword", { keyword: clean }));
+        await loadSidebar();
+      } catch {
+        showToast(t("toastErrSaveKeyword"));
+      }
+    },
+    [loadSidebar, showToast, t]
+  );
+
+  const handleQuickAddKeyword = useCallback(async () => {
+    const raw = prompt(t("addSavedKeywordPrompt"));
+    if (!raw || !raw.trim()) return;
+    await handleSaveKeyword(raw);
+  }, [handleSaveKeyword, t]);
+
+  const handleDeleteSavedKeyword = useCallback(
+    async (keyword: string) => {
+      try {
+        const res = await fetch(
+          `/api/saved-keywords?keyword=${encodeURIComponent(keyword)}`,
+          { method: "DELETE" }
+        );
+        if (!res.ok) throw new Error();
+        showToast(t("toastDeletedKeyword", { keyword }));
+        if (scope.type === "keyword" && scope.keyword === keyword) {
+          setScope({ type: "all" });
+          setSearchQuery("");
+          setAppliedSearch("");
+        }
+        await loadSidebar();
+      } catch {
+        showToast(t("toastErrDeleteKeyword"));
+      }
+    },
+    [loadSidebar, scope, showToast, t]
+  );
 
   const handleCreateFolder = async () => {
     const title = prompt(t("createFolderPrompt"));
@@ -1911,6 +1989,73 @@ export default function ReaderApp({
             )}
           </div>
         )}
+
+        {/* Mục Từ khoá đã lưu */}
+        <div className="pt-3 pb-1 px-2 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          <button
+            onClick={() => setKeywordsExpanded((v) => !v)}
+            className="flex items-center gap-1 hover:text-slate-600 dark:hover:text-slate-200"
+          >
+            {keywordsExpanded ? (
+              <ChevronDown className="w-3 h-3" />
+            ) : (
+              <ChevronRight className="w-3 h-3" />
+            )}
+            <span>{t("savedKeywords")}</span>
+          </button>
+          <button
+            onClick={() => void handleQuickAddKeyword()}
+            title={t("addSavedKeywordPrompt")}
+            className="p-0.5 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-400 hover:text-green-600"
+          >
+            <Plus className="w-3 h-3" />
+          </button>
+        </div>
+
+        {keywordsExpanded && (
+          <div className="space-y-0.5">
+            {savedKeywords.length === 0 ? (
+              <div className="px-2.5 py-1 text-[11px] text-slate-400">
+                {t("noSavedKeywords")}
+              </div>
+            ) : (
+              savedKeywords.map((kw) => {
+                const activeKw =
+                  (scope.type === "keyword" && scope.keyword === kw.keyword) ||
+                  (appliedSearch.trim().toLowerCase() === kw.keyword.toLowerCase() &&
+                    scope.type === "all");
+                return (
+                  <div
+                    key={kw.keyword}
+                    className={`group w-full flex items-center justify-between px-2.5 py-1.5 md:py-1 rounded-lg text-[13px] transition-colors ${
+                      activeKw
+                        ? "bg-green-50 text-green-700 dark:bg-green-950/60 dark:text-green-300 font-semibold"
+                        : "hover:bg-slate-200/60 dark:hover:bg-slate-800/70 text-slate-700 dark:text-slate-300"
+                    }`}
+                  >
+                    <button
+                      onClick={() => selectSavedKeyword(kw.keyword)}
+                      className="flex-1 flex items-center gap-2 min-w-0 text-left"
+                    >
+                      <Search className="w-3.5 h-3.5 shrink-0 opacity-70" />
+                      <span className="truncate">{kw.keyword}</span>
+                    </button>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void handleDeleteSavedKeyword(kw.keyword);
+                      }}
+                      title={t("deleteSavedKeywordTitle")}
+                      className="opacity-0 group-hover:opacity-100 p-0.5 rounded text-slate-400 hover:text-red-500 hover:bg-slate-200/80 dark:hover:bg-slate-700/80 transition-opacity shrink-0"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
       </div>
 
       {/* Footer tiện ích trên Mobile Drawer */}
@@ -2278,6 +2423,37 @@ export default function ReaderApp({
               >
                 {t("search")}
               </button>
+              {(searchQuery.trim() || appliedSearch.trim()) && (() => {
+                const candidate = (searchQuery.trim() || appliedSearch.trim()).replace(/\s+/g, " ");
+                const alreadySaved = savedKeywords.some(
+                  (k) => k.keyword.toLowerCase() === candidate.toLowerCase()
+                );
+                return (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      alreadySaved
+                        ? void handleDeleteSavedKeyword(
+                            savedKeywords.find(
+                              (k) => k.keyword.toLowerCase() === candidate.toLowerCase()
+                            )?.keyword || candidate
+                          )
+                        : void handleSaveKeyword(candidate)
+                    }
+                    title={alreadySaved ? t("deleteSavedKeywordTitle") : t("saveKeyword")}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border font-medium transition-colors shrink-0 ${
+                      alreadySaved
+                        ? "border-green-500 bg-green-50 text-green-700 dark:bg-green-950/60 dark:text-green-300"
+                        : "border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-green-500 hover:text-green-600"
+                    }`}
+                  >
+                    <Bookmark
+                      className={`w-3.5 h-3.5 ${alreadySaved ? "fill-current" : ""}`}
+                    />
+                    <span>{alreadySaved ? t("keywordSaved") : t("saveKeyword")}</span>
+                  </button>
+                );
+              })()}
             </form>
 
             <div className="flex items-center gap-1.5">
@@ -2295,13 +2471,16 @@ export default function ReaderApp({
                 onChange={(e) => setBeforeDate(e.target.value)}
                 className="px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
               />
-              {(appliedSearch || searchQuery || afterDate || beforeDate) && (
+              {(appliedSearch || searchQuery || afterDate || beforeDate || scope.type === "keyword") && (
                 <button
                   onClick={() => {
                     setSearchQuery("");
                     setAppliedSearch("");
                     setAfterDate("");
                     setBeforeDate("");
+                    if (scope.type === "keyword") {
+                      setScope({ type: "all" });
+                    }
                   }}
                   className="px-2 py-1 rounded border border-slate-300 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-800"
                 >
@@ -2525,7 +2704,7 @@ export default function ReaderApp({
                                 {item.feed.category.title}
                               </span>
                             )}
-                            {(item.tags || []).map((tagName) => {
+                            {(item.tags || []).filter((tagName) => tagColorMap.has(tagName)).map((tagName) => {
                               const st = getTagStyle(tagColorMap.get(tagName));
                               return (
                                 <button
@@ -2616,7 +2795,7 @@ export default function ReaderApp({
                               }
                               title={t("chooseTagsTitle")}
                               className={`p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-800 ${
-                                (item.tags || []).length > 0
+                                (item.tags || []).some((tg) => tagColorMap.has(tg))
                                   ? "text-green-600"
                                   : "text-slate-400"
                               }`}
@@ -3115,7 +3294,7 @@ export default function ReaderApp({
                     {/* Thanh gắn Tag thủ công cho bài đang đọc */}
                     <div className="mb-6 flex flex-wrap items-center gap-1.5 text-xs">
                       <Tag className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      {(activeEntry.tags || []).map((tagName) => {
+                      {(activeEntry.tags || []).filter((tagName) => tagColorMap.has(tagName)).map((tagName) => {
                         const st = getTagStyle(tagColorMap.get(tagName));
                         return (
                           <span

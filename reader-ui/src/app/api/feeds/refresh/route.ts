@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isAuthenticated } from "@/lib/auth";
+import { refreshBrokenFeedsSafely } from "@/lib/feed-recovery";
 import { minifluxFetch } from "@/lib/miniflux";
 
 export async function PUT(req: NextRequest) {
@@ -11,7 +12,13 @@ export async function PUT(req: NextRequest) {
     const body = (await req.json().catch(() => ({}))) as {
       feedId?: number;
       categoryId?: number;
+      retryBroken?: boolean;
     };
+
+    if (body.retryBroken) {
+      const summary = await refreshBrokenFeedsSafely();
+      return NextResponse.json({ ok: true, ...summary });
+    }
 
     if (body.feedId) {
       await minifluxFetch(`/v1/feeds/${body.feedId}/refresh`, { method: "PUT" });
@@ -21,6 +28,8 @@ export async function PUT(req: NextRequest) {
       });
     } else {
       await minifluxFetch("/v1/feeds/refresh", { method: "PUT" });
+      // Chạy khôi phục nhẹ các kênh đang bị kẹt lỗi backoff (nếu có)
+      void refreshBrokenFeedsSafely().catch(() => {});
     }
     return NextResponse.json({ ok: true });
   } catch (err) {

@@ -8,6 +8,7 @@ import {
   type MinifluxFeed,
 } from "@/lib/miniflux";
 import { getSidebarOrder } from "@/lib/sidebar-order";
+import { listSavedKeywords } from "@/lib/saved-keywords";
 import { listTagsSummary } from "@/lib/tags";
 
 export async function GET() {
@@ -16,12 +17,13 @@ export async function GET() {
   }
 
   try {
-    const [categories, feeds, counters, starred, tags, order] = await Promise.all([
+    const [categories, feeds, counters, starred, tags, savedKeywords, order] = await Promise.all([
       minifluxFetch<MinifluxCategory[]>("/v1/categories?counts=true"),
       minifluxFetch<MinifluxFeed[]>("/v1/feeds"),
       minifluxFetch<MinifluxCountersResponse>("/v1/feeds/counters"),
       minifluxFetch<MinifluxEntriesResponse>("/v1/entries?starred=true&limit=1"),
       listTagsSummary().catch(() => []),
+      listSavedKeywords().catch(() => []),
       getSidebarOrder().catch(() => ({
         categoryOrder: new Map<number, number>(),
         feedOrder: new Map<number, number>(),
@@ -58,6 +60,7 @@ export async function GET() {
       total_unread: totalUnread,
       starred_total: starred.total || 0,
       tags,
+      saved_keywords: savedKeywords,
     });
   } catch (err) {
     return NextResponse.json(

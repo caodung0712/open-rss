@@ -55,9 +55,16 @@ export default function StatusDashboard() {
   const [data, setData] = useState<StatusPayload | null>(null);
   const [loading, setLoading] = useState(true);
 
-  async function loadStatus() {
+  async function loadStatus(retryBroken = false) {
     setLoading(true);
     try {
+      if (retryBroken) {
+        await fetch("/api/feeds/refresh", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ retryBroken: true }),
+        }).catch(() => {});
+      }
       const res = await fetch("/api/status", { cache: "no-store" });
       if (res.ok) {
         setData((await res.json()) as StatusPayload);
@@ -95,7 +102,7 @@ export default function StatusDashboard() {
           </div>
 
           <button
-            onClick={() => void loadStatus()}
+            onClick={() => void loadStatus(true)}
             disabled={loading}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-green-600 hover:bg-green-700 text-white text-sm font-medium disabled:opacity-60"
           >

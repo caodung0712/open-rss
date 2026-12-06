@@ -73,21 +73,15 @@ export async function listTagsSummary(): Promise<TagSummary[]> {
       CROSS JOIN LATERAL unnest(e.tags) AS t(tag)
       WHERE e.status <> 'removed' AND BTRIM(t.tag) <> ''
       GROUP BY t.tag
-    ),
-    all_names AS (
-      SELECT name FROM rss_tags
-      UNION
-      SELECT name FROM entry_tag_counts
     )
     SELECT
-      a.name,
+      rt.name,
       COALESCE(rt.color, 'emerald') AS color,
       COALESCE(etc.total_count, 0)::text AS total_count,
       COALESCE(etc.unread_count, 0)::text AS unread_count
-    FROM all_names a
-    LEFT JOIN rss_tags rt ON rt.name = a.name
-    LEFT JOIN entry_tag_counts etc ON etc.name = a.name
-    ORDER BY COALESCE(etc.unread_count, 0) DESC, COALESCE(etc.total_count, 0) DESC, a.name ASC
+    FROM rss_tags rt
+    LEFT JOIN entry_tag_counts etc ON etc.name = rt.name
+    ORDER BY COALESCE(etc.unread_count, 0) DESC, COALESCE(etc.total_count, 0) DESC, rt.name ASC
   `);
 
   return res.rows.map((r) => ({

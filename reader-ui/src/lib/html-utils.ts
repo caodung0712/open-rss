@@ -157,6 +157,13 @@ export function stripLeadingLinkedImage(html: string): string {
   return $.html();
 }
 
+export function stripInlineVideos(html: string): string {
+  if (!html) return "";
+  const $ = cheerio.load(html, null, false);
+  $("video").remove();
+  return $.html();
+}
+
 export function extractThumbnail(entry: MinifluxEntry): string | null {
   const imgs = extractImageUrls(entry.content || "", entry.enclosures);
   if (imgs.length > 0) return imgs[0];

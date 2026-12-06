@@ -3,11 +3,13 @@ import { isAuthenticated } from "@/lib/auth";
 import {
   extractImageUrls,
   extractPlainText,
+  extractThumbnail,
   extractTikTokEmbedId,
   extractVideoItems,
   extractYouTubeEmbedId,
   htmlToMarkdown,
   sanitizeArticleHtml,
+  stripInlineVideos,
   stripLeadingLinkedImage,
 } from "@/lib/html-utils";
 import { minifluxFetch, type MinifluxEntry } from "@/lib/miniflux";
@@ -25,21 +27,24 @@ export async function GET(
   try {
     const entry = await minifluxFetch<MinifluxEntry>(`/v1/entries/${id}`);
     const images = extractImageUrls(entry.content || "", entry.enclosures);
-    const videos = extractVideoItems(entry.content || "", entry.enclosures);
+    let videos = extractVideoItems(entry.content || "", entry.enclosures);
     const youtubeEmbedId = extractYouTubeEmbedId(entry.url || "");
     const tiktokEmbedId = extractTikTokEmbedId(entry.url || "");
-    const hasInlineVideo = (entry.content || "").toLowerCase().includes("<video");
     let rawHtml = entry.content || "";
 
-    if (tiktokEmbedId && videos.length === 0 && !hasInlineVideo) {
-      const poster = images[0]
-        ? `/api/image-proxy?url=${encodeURIComponent(images[0])}`
+    if (tiktokEmbedId) {
+      const thumb = extractThumbnail(entry);
+      const poster = thumb
+        ? `/api/image-proxy?url=${encodeURIComponent(thumb)}`
         : undefined;
-      videos.push({
-        url: `/api/tiktok-video?url=${encodeURIComponent(entry.url)}`,
-        mime_type: "video/mp4",
-        poster,
-      });
+      videos = [
+        {
+          url: `/api/tiktok-video?url=${encodeURIComponent(entry.url)}`,
+          mime_type: "video/mp4",
+          poster,
+        },
+      ];
+      rawHtml = stripInlineVideos(rawHtml);
       rawHtml = stripLeadingLinkedImage(rawHtml);
     }
 
