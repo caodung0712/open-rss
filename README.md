@@ -9,6 +9,14 @@
 
 > 🚀 **Sponsored by [AnnamNode](https://annamnode.com/)** · B2B GTM Engineering & AI Revenue Automation Partner. We design and run production AI marketing automation, Clay enrichment pipelines, n8n CRM workflows (HubSpot, Salesforce), and server-side conversion tracking for B2B teams worldwide. Learn more at **[annamnode.com](https://annamnode.com/)**.
 
+## Screenshots
+
+![OPEN RSS Newsfeed — Inoreader-style reader UI](docs/screenshots/newsfeed.jpg)
+
+| Hot News (Trending & Social Engagement Metrics) | Smart Feed Discovery & Quick Explore |
+| :---: | :---: |
+| ![Hot News with views and engagement](docs/screenshots/hot-news.jpg) | ![Add New Website, RSS & Social Sources](docs/screenshots/add-sources.jpg) |
+
 ---
 
 ## English
